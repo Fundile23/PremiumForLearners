@@ -8,12 +8,26 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container
 builder.Services.AddControllersWithViews();
 
-
 builder.Services.AddScoped<FileUploadService>();
+builder.Services.AddScoped<NotificationService>();
 
-// Add DbContext with SQL Server
+// Select the database provider based on the environment.
+// Local development uses SQL Server LocalDB.
+// Render (Production) uses PostgreSQL.
+var connectionString =
+    builder.Configuration.GetConnectionString("DefaultConnection");
+
 builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+{
+    if (builder.Environment.IsDevelopment())
+    {
+        options.UseSqlServer(connectionString);
+    }
+    else
+    {
+        options.UseNpgsql(connectionString);
+    }
+});
 
 // Add session support
 builder.Services.AddDistributedMemoryCache();
@@ -25,7 +39,8 @@ builder.Services.AddSession(options =>
 });
 
 // Add authentication cookies
-builder.Services.AddAuthentication("CookieAuth")
+builder.Services
+    .AddAuthentication("CookieAuth")
     .AddCookie("CookieAuth", options =>
     {
         options.LoginPath = "/Account/Login";
@@ -33,11 +48,9 @@ builder.Services.AddAuthentication("CookieAuth")
         options.ExpireTimeSpan = TimeSpan.FromDays(7);
     });
 
-builder.Services.AddScoped<NotificationService>();
-
 var app = builder.Build();
 
-// Configure pipeline
+// Configure the HTTP request pipeline
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
@@ -55,24 +68,28 @@ app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
-// Create database on startup
+// Create the database and seed the admin user on startup
 using (var scope = app.Services.CreateScope())
 {
-    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<AppDbContext>();
+
     dbContext.Database.EnsureCreated();
-    // Create admin user if not exists
-    if (!dbContext.Parents.Any(p => p.Email == "admin@premiumlearners.com"))
+
+    if (!dbContext.Parents.Any(p =>
+            p.Email == "admin@premiumlearners.com"))
     {
         dbContext.Parents.Add(new Parent
         {
             FullName = "System Administrator",
             Email = "admin@premiumlearners.com",
-            PasswordHash = "admin123", //
+            PasswordHash = "admin123",
             PhoneNumber = "0000000000",
             IdNumber = "ADMIN001",
             Address = "System",
             Relationship = "Admin"
         });
+
         dbContext.SaveChanges();
     }
 }
